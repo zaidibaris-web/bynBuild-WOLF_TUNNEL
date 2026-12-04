@@ -1,0 +1,51 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+      - name: Generate Android platform
+        run: |
+          mkdir /tmp/bak
+          cp pubspec.yaml /tmp/bak/pubspec.yaml
+          cp -r lib /tmp/bak/lib
+          flutter create --platforms=android --org com.vpn --project-name mytunnel .
+          cp /tmp/bak/pubspec.yaml pubspec.yaml
+          rm -rf lib test
+          cp -r /tmp/bak/lib lib
+          D=android/app/src/main/kotlin/com/vpn/mytunnel
+          mkdir -p $D
+          cp native/MainActivity.kt $D/MainActivity.kt
+          python3 - <<'PY'
+          import re
+          p='android/app/src/main/AndroidManifest.xml'
+          s=open(p).read()
+          if 'android.permission.INTERNET' not in s:
+              s=s.replace('<application','<uses-permission android:name="android.permission.INTERNET"/>\n    <application',1)
+          s=re.sub(r'android:label="[^"]*"','android:label="My Tunnel"',s,count=1)
+          open(p,'w').write(s)
+          PY
+          cat >> android/app/build.gradle <<'GR'
+
+          dependencies {
+              implementation 'com.wireguard.android:tunnel:1.0.20230706'
+          }
+          GR
+      - run: flutter pub get
+      - run: flutter build apk --release --no-shrink
+      - uses: actions/upload-artifact@v4
+        with:
+          name: my-tunnel-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
